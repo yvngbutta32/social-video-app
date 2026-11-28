@@ -34,6 +34,7 @@
     "test:owner-operational-health": "tsx scripts/verify-owner-operational-health.ts",
     "test:official-action-contract": "tsx scripts/verify-official-action-contract.ts",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
+    "db:push:staging": "prisma db push --schema prisma/schema.prisma --accept-data-loss=false",
     "postinstall": "npm run prisma:generate"
   },
   "dependencies": {

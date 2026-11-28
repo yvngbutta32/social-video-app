@@ -13,8 +13,10 @@ Place the approved Whisper model at `./models/ggml-base.en.bin`. The processor i
 ```sh
 docker compose build processor api
 docker compose up -d postgres redis minio processor api
-docker compose exec api npx prisma migrate deploy
+docker compose exec api npm run db:push:staging
 ```
+
+The repository does not yet contain a committed Prisma migrations directory. `db:push:staging` is therefore a disposable-staging bootstrap only; it is not a production schema-migration strategy. A production launch remains blocked until versioned migrations and a tested backup/restore procedure exist.
 
 The active processor is the `processor` service under `workers/processor`. The older `ffmpeg-worker` service remains available for its separate legacy contract and should not be treated as a substitute for the current BullMQ recipe renderer.
 
