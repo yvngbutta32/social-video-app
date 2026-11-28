@@ -482,8 +482,8 @@ async function renderRecipeVariant(inputPath, outputPath, spec, recipe) {
 }
 
 export async function processVariantRenderJob(job, deps) {
-  const { variantId } = job.data;
-  const childLogger = logger.child({ jobId: job.id, variantId });
+  const { variantId, batchItemId = null, revision: requestedRevision = null } = job.data;
+  const childLogger = logger.child({ jobId: job.id, variantId, batchItemId, requestedRevision });
   let inputPath = null;
   let renderedPath = null;
   let normalizedPath = null;
@@ -496,13 +496,23 @@ export async function processVariantRenderJob(job, deps) {
       : (variant.generation_params || {});
     const recipe = readRecipe(generationParams.adaptationRecipe);
     if (!recipe) throw new Error('Variant does not contain a valid adaptation recipe');
+    if (batchItemId && generationParams.clipBatchItemId !== batchItemId) {
+      throw new Error('Render job batch item does not match the persisted variant metadata');
+    }
+    const revision = recipe.provenance?.revision || generationParams.clipBatchItemRevision || 1;
+    if (requestedRevision !== null && revision !== requestedRevision) {
+      throw new Error('Render job revision does not match the persisted recipe revision');
+    }
 
     await updateVariantRenderState(variantId, {
-      status: 'processing',
+      status: 'generating',
       generationParams: {
         renderingBoundary: 'processor_recipe_rendering',
         renderStartedAt: new Date().toISOString(),
-        renderRecipeRevision: recipe.provenance?.revision || 1,
+        renderRecipeRevision: revision,
+        clipBatchItemId: generationParams.clipBatchItemId || null,
+        clipBatchItemRevision: generationParams.clipBatchItemRevision || revision,
+        renderJobId: job.id || null,
       },
     });
 
@@ -532,7 +542,6 @@ export async function processVariantRenderJob(job, deps) {
     const validation = await validateVariant(normalizedPath, spec);
     if (!validation.valid) throw new Error(`Rendered adaptation failed validation: ${validation.issues.join('; ')}`);
 
-    const revision = recipe.provenance?.revision || 1;
     const objectKey = `variants/${variant.video_id}/recipes/${variantId}_r${revision}.mp4`;
     if (!await fileExists(objectKey)) {
       const uploadId = await uploadMultipart(objectKey, 'video/mp4', {
@@ -584,6 +593,9 @@ export async function processVariantRenderJob(job, deps) {
         renderingBoundary: 'processor_recipe_rendered',
         renderedAt: new Date().toISOString(),
         renderRecipeRevision: revision,
+        clipBatchItemId: generationParams.clipBatchItemId || null,
+        clipBatchItemRevision: generationParams.clipBatchItemRevision || revision,
+        renderJobId: job.id || null,
         renderValidation: validation,
           appliedRecipe: {
             sourceRange: recipe.sourceRange,
@@ -611,7 +623,13 @@ export async function processVariantRenderJob(job, deps) {
     await updateVariantRenderState(variantId, {
       status: 'failed',
       errorMessage: error instanceof Error ? error.message : 'Unknown adaptation render failure',
-      generationParams: { renderingBoundary: 'processor_recipe_render_failed', renderFailedAt: new Date().toISOString() },
+      generationParams: {
+        renderingBoundary: 'processor_recipe_render_failed',
+        renderFailedAt: new Date().toISOString(),
+        clipBatchItemId: batchItemId,
+        clipBatchItemRevision: requestedRevision,
+        renderJobId: job.id || null,
+      },
     }).catch((stateError) => childLogger.error({ err: stateError }, 'Failed to persist variant render failure state'));
     throw error;
   } finally {

@@ -366,6 +366,7 @@ export function createGrowthRoutes() {
           ? await prisma.videoVariant.update({ where: { id: existing.id }, data: { status: 'pending', completedAt: null, errorMessage: null, caption: item.title, platform: item.platform, generationParams }, select: { id: true } })
           : await prisma.videoVariant.create({ data: { videoId: video.id, variantType: 'clip_batch_item', aspectRatio: recipe.output.aspectRatio, caption: item.title, platform: item.platform, status: 'pending', generationParams }, select: { id: true } });
         const renderJob = await enqueueClipBatchItemRendering(saved.id, item.batchItemId, item.revision);
+        await prisma.videoVariant.update({ where: { id: saved.id }, data: { generationParams: { ...generationParams, renderJobId: renderJob.jobId } } });
         return { batchItemId: item.batchItemId, variantId: saved.id, revision: item.revision, status: renderJob.status === 'completed' ? 'ready' as const : 'queued' as const, jobId: renderJob.jobId, errorMessage: null };
       } catch (error) {
         if (existing) {
@@ -386,6 +387,68 @@ export function createGrowthRoutes() {
         failed: results.filter((item) => item.status === 'failed').length,
       },
       nextStep: 'Each successful item has its own durable variant and idempotent render job. Retry failed items individually after the processor reports availability.',
+    } });
+  });
+
+  app.get('/clip-batches/:videoId/status', async (c: any) => {
+    const actor = c.get('user');
+    const videoId = c.req.param('videoId');
+    const planId = c.req.query('planId')?.trim();
+    if (!planId) throw new HTTPException(400, { message: 'planId is required' });
+
+    const video = await prisma.video.findUnique({
+      where: { id: videoId },
+      select: {
+        id: true,
+        workspaceId: true,
+        variants: { select: { id: true, status: true, minioObjectKey: true, thumbnailObjectKey: true, completedAt: true, errorMessage: true, generationParams: true }, orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!video) throw new HTTPException(404, { message: 'Source video not found' });
+    await requireSelectedCreatorWorkspaceResourceAccess(c, actor, video.workspaceId);
+
+    const items = video.variants.flatMap((variant) => {
+      const params = variant.generationParams;
+      if (!params || typeof params !== 'object' || Array.isArray(params)) return [];
+      const metadata = params as Record<string, unknown>;
+      if (metadata.clipBatchPlanId !== planId || typeof metadata.clipBatchItemId !== 'string') return [];
+      const revision = typeof metadata.clipBatchItemRevision === 'number' && Number.isInteger(metadata.clipBatchItemRevision)
+        ? metadata.clipBatchItemRevision
+        : 1;
+      const status = variant.status === 'ready'
+        ? 'ready' as const
+        : variant.status === 'failed'
+          ? 'failed' as const
+          : variant.status === 'generating'
+            ? 'rendering' as const
+            : 'queued' as const;
+      return [{
+        batchItemId: metadata.clipBatchItemId,
+        variantId: variant.id,
+        revision,
+        status,
+        jobId: typeof metadata.renderJobId === 'string' ? metadata.renderJobId : null,
+        artifact: variant.minioObjectKey ? { objectKey: variant.minioObjectKey, thumbnailObjectKey: variant.thumbnailObjectKey, completedAt: variant.completedAt } : null,
+        errorMessage: variant.errorMessage,
+      }];
+    });
+    const summary = {
+      total: items.length,
+      queued: items.filter((item) => item.status === 'queued').length,
+      rendering: items.filter((item) => item.status === 'rendering').length,
+      ready: items.filter((item) => item.status === 'ready').length,
+      failed: items.filter((item) => item.status === 'failed').length,
+    };
+    return c.json({ data: {
+      videoId: video.id,
+      planId,
+      items,
+      summary,
+      nextStep: summary.queued || summary.rendering
+        ? 'The processor is still working. Refresh this private batch to reconcile each item.'
+        : summary.failed
+          ? 'Retry failed items individually after reviewing the processor error.'
+          : 'All available private artifacts are ready for creator review; nothing has been published.',
     } });
   });
 
