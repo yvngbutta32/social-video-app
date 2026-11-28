@@ -1,0 +1,48 @@
+# ViralBoost staging runbook
+
+This runbook validates the private source-to-render path before any provider connector is enabled. It assumes a private host with Docker Compose, persistent volumes, and deployment secrets under the owner’s control.
+
+## 1. Prepare secrets and model assets
+
+Create a deployment-only `.env` file from the operator’s secret manager. Do not commit it. At minimum, the Compose stack needs `POSTGRES_PASSWORD`, `REDIS_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, and a 32-character `ENCRYPTION_KEY`. Provider client credentials remain disabled until the first official connector is certified.
+
+Place the approved Whisper model at `./models/ggml-base.en.bin`. The processor image builds the Whisper executable and installs PySceneDetect, but the model is intentionally supplied as a versioned deployment asset rather than downloaded implicitly during a build.
+
+## 2. Start the private stack and migrate
+
+```sh
+docker compose build processor api
+docker compose up -d postgres redis minio processor api
+docker compose exec api npx prisma migrate deploy
+```
+
+The active processor is the `processor` service under `workers/processor`. The older `ffmpeg-worker` service remains available for its separate legacy contract and should not be treated as a substitute for the current BullMQ recipe renderer.
+
+## 3. Run readiness checks
+
+```sh
+docker compose exec processor npm run verify:staging-preflight
+docker compose ps
+docker compose logs --tail=200 processor api
+```
+
+The preflight must report healthy for PostgreSQL, Redis, MinIO, FFmpeg, FFprobe, Python, PySceneDetect, Whisper, and the model file. A red result is a release blocker; do not bypass it with mocked credentials.
+
+## 4. Execute the private vertical slice
+
+Using an invited staging workspace, verify this sequence:
+
+1. Upload one permitted source file into private storage.
+2. Wait for source processing and verified transcript/scene artifacts.
+3. Generate at least three clip candidates and accept independent platform recipes.
+4. Queue private batch renders.
+5. Confirm status transitions `queued → rendering → ready` through `GET /api/v1/growth/clip-batches/:videoId/status`.
+6. Confirm each artifact’s `batchItemId`, revision, source lineage, signed preview, and workspace isolation.
+7. Force one queue failure and verify retrying failed items does not requeue ready items.
+8. Review the artifact privately; confirm no publish action occurs during rendering or review.
+
+Record request IDs, queue job IDs, variant IDs, timestamps, and failure/recovery evidence in the release ledger. This slice is not complete until it has been exercised with real media on the target staging host.
+
+## 5. Exit criteria
+
+Staging remains blocked until the vertical slice passes, backups and restore are tested, signed previews are reachable from an authorized device, and one official provider connector is separately certified with creator approval, idempotency, reconciliation, and revocation coverage.

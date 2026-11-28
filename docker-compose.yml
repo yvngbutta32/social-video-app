@@ -252,6 +252,40 @@ services:
   # ============================================================
   # PROCESSING LAYER
   # ============================================================
+
+  processor:
+    build:
+      context: ./workers/processor
+      dockerfile: Dockerfile
+    container_name: sv-processor
+    restart: unless-stopped
+    networks:
+      - sv-internal
+    environment:
+      - NODE_ENV=production
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=social_video
+      - DB_USER=social_video
+      - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - REDIS_URL=redis://:${REDIS_PASSWORD}@redis:6379
+      - MINIO_ENDPOINT=minio
+      - MINIO_PORT=9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY}
+      - MINIO_BUCKET=videos
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - WHISPER_PATH=/usr/local/bin/whisper
+      - WHISPER_MODEL=/models/ggml-base.en.bin
+    volumes:
+      - ./models:/models:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
   
   ffmpeg-worker:
     build:
