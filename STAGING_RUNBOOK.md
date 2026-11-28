@@ -20,7 +20,23 @@ Prisma is the single schema authority for fresh staging. The Postgres service no
 
 The active processor is the `processor` service under `workers/processor`. The older `ffmpeg-worker` service remains available for its separate legacy contract and should not be treated as a substitute for the current BullMQ recipe renderer.
 
-## 3. Run readiness checks
+## 3. Back up and rehearse restore
+
+Before destructive staging resets or migration experiments, create a custom-format dump and checksum:
+
+```sh
+./scripts/backup-postgres.sh
+```
+
+To rehearse recovery on a disposable staging database, verify the dump and run the confirmation-gated restore. The script stops API, processor, and web consumers, restores database objects, and restarts them even when restore fails:
+
+```sh
+CONFIRM_RESTORE=YES ./scripts/restore-postgres.sh ./backups/postgres/social-video-<timestamp>.dump
+```
+
+Keep dumps and checksums in protected operator storage. They are ignored by Git and must never be uploaded to the repository or exposed in logs.
+
+## 4. Run readiness checks
 
 ```sh
 docker compose exec processor npm run verify:staging-preflight
@@ -30,7 +46,7 @@ docker compose logs --tail=200 processor api
 
 The preflight must report healthy for PostgreSQL, Redis, MinIO, FFmpeg, FFprobe, Python, PySceneDetect, Whisper, and the model file. A red result is a release blocker; do not bypass it with mocked credentials.
 
-## 4. Execute the private vertical slice
+## 5. Execute the private vertical slice
 
 Using an invited staging workspace, verify this sequence:
 
@@ -45,6 +61,6 @@ Using an invited staging workspace, verify this sequence:
 
 Record request IDs, queue job IDs, variant IDs, timestamps, and failure/recovery evidence in the release ledger. This slice is not complete until it has been exercised with real media on the target staging host.
 
-## 5. Exit criteria
+## 6. Exit criteria
 
 Staging remains blocked until the vertical slice passes, backups and restore are tested, signed previews are reachable from an authorized device, and one official provider connector is separately certified with creator approval, idempotency, reconciliation, and revocation coverage.

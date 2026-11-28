@@ -10,10 +10,11 @@ __pycache__/
 secrets/  
 postgres/  
 minio/  
-redis/  
-rabbitmq/  
-ollama/  
-authelia/  
+redis/
+rabbitmq/
+ollama/
+backups/
+authelia/
 traefik/  
 *.pid  
 *.lock  
