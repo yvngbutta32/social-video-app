@@ -138,7 +138,6 @@ services:
       - "5432:5432"
     volumes:
       - ./postgres:/var/lib/postgresql/data
-      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
     environment:
       - POSTGRES_USER=social_video
       - POSTGRES_PASSWORD_FILE=/run/secrets/postgres_password
