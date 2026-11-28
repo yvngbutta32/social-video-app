@@ -3,6 +3,7 @@ FROM node:20-bookworm-slim
 ENV NODE_ENV=production \
     WHISPER_PATH=/usr/local/bin/whisper \
     WHISPER_MODEL=/models/ggml-base.en.bin \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
@@ -25,8 +26,10 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev --ignore-scripts
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+  && npx playwright install --with-deps chromium \
+  && chmod -R a+rX /ms-playwright
 COPY src ./src
 COPY scripts ./scripts
 

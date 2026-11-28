@@ -277,8 +277,16 @@ services:
       - ENCRYPTION_KEY=${ENCRYPTION_KEY}
       - WHISPER_PATH=/usr/local/bin/whisper
       - WHISPER_MODEL=/models/ggml-base.en.bin
+      - HEALTH_PORT=3003
     volumes:
       - ./models:/models:ro
+    expose:
+      - "3003"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/live').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     depends_on:
       postgres:
         condition: service_healthy
