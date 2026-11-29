@@ -10,7 +10,8 @@
     "test": "vitest run",
     "lint": "eslint src/",
     "test:render-filter": "node scripts/verify-render-filter.js",
-    "verify:staging-preflight": "node scripts/verify-staging-preflight.js"
+    "verify:staging-preflight": "node scripts/verify-staging-preflight.js",
+    "ensure:minio-bucket": "node scripts/ensure-minio-bucket.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.600.0",

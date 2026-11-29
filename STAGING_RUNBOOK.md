@@ -38,13 +38,24 @@ Keep dumps and checksums in protected operator storage. They are ignored by Git 
 
 ## 4. Run readiness checks
 
+For the repeatable fail-closed infrastructure gate, run from the repository root:
+
 ```sh
+./scripts/verify-staging.sh
+```
+
+It validates Compose configuration, builds and starts the required services, applies versioned migrations, creates the private bucket if absent, waits for API/processor readiness, runs processor preflight, and writes non-secret status evidence under `backups/staging-evidence/`. It does not upload media or publish content.
+
+For manual investigation, use:
+
+```sh
+docker compose exec processor npm run ensure:minio-bucket
 docker compose exec processor npm run verify:staging-preflight
 docker compose ps
 docker compose logs --tail=200 processor api
 ```
 
-The preflight must report healthy for PostgreSQL, Redis, MinIO, FFmpeg, FFprobe, Python, PySceneDetect, Whisper, and the model file. A red result is a release blocker; do not bypass it with mocked credentials.
+The bucket bootstrap is idempotent and is required on a clean MinIO volume because processor readiness checks the configured bucket. The preflight must then report healthy for PostgreSQL, Redis, MinIO, FFmpeg, FFprobe, Python, PySceneDetect, Whisper, and the model file. A red result is a release blocker; do not bypass it with mocked credentials.
 
 ## 5. Execute the private vertical slice
 
